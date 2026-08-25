@@ -6,7 +6,11 @@
   "author": "Omarchy Context",
   "license": "MIT",
   "description": "A context-aware desktop layer: detects what you are doing from local signals and adapts Omarchy around it. Local-first, no account, no network.",
-  "kinds": ["service", "bar-widget", "overlay"],
+  "kinds": [
+    "service",
+    "bar-widget",
+    "overlay"
+  ],
   "keepLoaded": true,
   "entryPoints": {
     "service": "Service.qml",
@@ -34,6 +38,7 @@
       "autoWorkspace": false,
       "autoLaunch": false,
       "autoAudio": false,
+      "autoMedia": false,
       "autoNotifications": false,
       "learnAccepted": true,
       "activateThreshold": 70,
@@ -42,26 +47,144 @@
       "pollIntervalSec": 5
     },
     "schema": [
-      { "key": "detection", "type": "bool", "label": "Enable context detection", "defaultValue": true },
-      { "key": "showIndicator", "type": "bool", "label": "Show context indicator", "defaultValue": true },
-      { "key": "showLabel", "type": "bool", "label": "Show context name in the bar", "defaultValue": true },
-      { "key": "suggestions", "type": "bool", "label": "Suggest contexts before switching", "defaultValue": true },
-      { "key": "notifications", "type": "bool", "label": "Notify on context change", "defaultValue": true },
-      { "key": "history", "type": "bool", "label": "Store context history", "defaultValue": true },
-      { "key": "detectProcesses", "type": "bool", "label": "Detect processes", "defaultValue": true },
-      { "key": "detectWindows", "type": "bool", "label": "Detect windows", "defaultValue": true },
-      { "key": "detectProjects", "type": "bool", "label": "Detect projects", "defaultValue": true },
-      { "key": "detectAudio", "type": "bool", "label": "Detect audio and microphone", "defaultValue": true },
-      { "key": "detectTime", "type": "bool", "label": "Use time of day as a signal", "defaultValue": true },
-      { "key": "autoWorkspace", "type": "bool", "label": "Automatically switch workspaces", "defaultValue": false },
-      { "key": "autoLaunch", "type": "bool", "label": "Automatically launch configured apps", "defaultValue": false },
-      { "key": "autoAudio", "type": "bool", "label": "Automatically change audio volume", "defaultValue": false },
-      { "key": "autoNotifications", "type": "bool", "label": "Automatically change Do Not Disturb", "defaultValue": false },
-      { "key": "learnAccepted", "type": "bool", "label": "Learn from accepted suggestions", "defaultValue": true },
-      { "key": "activateThreshold", "type": "integer", "label": "Activate above (%)", "min": 30, "max": 100, "step": 5, "defaultValue": 70 },
-      { "key": "exitThreshold", "type": "integer", "label": "Deactivate below (%)", "min": 0, "max": 90, "step": 5, "defaultValue": 40 },
-      { "key": "debounceSec", "type": "integer", "label": "Hold steady before switching (seconds)", "min": 0, "max": 120, "step": 1, "defaultValue": 8 },
-      { "key": "pollIntervalSec", "type": "integer", "label": "Detection interval (seconds)", "min": 2, "max": 60, "step": 1, "defaultValue": 5 }
+      {
+        "key": "detection",
+        "type": "bool",
+        "label": "Enable context detection",
+        "defaultValue": true
+      },
+      {
+        "key": "showIndicator",
+        "type": "bool",
+        "label": "Show context indicator",
+        "defaultValue": true
+      },
+      {
+        "key": "showLabel",
+        "type": "bool",
+        "label": "Show context name in the bar",
+        "defaultValue": true
+      },
+      {
+        "key": "suggestions",
+        "type": "bool",
+        "label": "Suggest contexts before switching",
+        "defaultValue": true
+      },
+      {
+        "key": "notifications",
+        "type": "bool",
+        "label": "Notify on context change",
+        "defaultValue": true
+      },
+      {
+        "key": "history",
+        "type": "bool",
+        "label": "Store context history",
+        "defaultValue": true
+      },
+      {
+        "key": "detectProcesses",
+        "type": "bool",
+        "label": "Detect processes",
+        "defaultValue": true
+      },
+      {
+        "key": "detectWindows",
+        "type": "bool",
+        "label": "Detect windows",
+        "defaultValue": true
+      },
+      {
+        "key": "detectProjects",
+        "type": "bool",
+        "label": "Detect projects",
+        "defaultValue": true
+      },
+      {
+        "key": "detectAudio",
+        "type": "bool",
+        "label": "Detect audio and microphone",
+        "defaultValue": true
+      },
+      {
+        "key": "detectTime",
+        "type": "bool",
+        "label": "Use time of day as a signal",
+        "defaultValue": true
+      },
+      {
+        "key": "autoWorkspace",
+        "type": "bool",
+        "label": "Automatically switch workspaces",
+        "defaultValue": false
+      },
+      {
+        "key": "autoLaunch",
+        "type": "bool",
+        "label": "Automatically launch configured apps",
+        "defaultValue": false
+      },
+      {
+        "key": "autoAudio",
+        "type": "bool",
+        "label": "Automatically change audio volume",
+        "defaultValue": false
+      },
+      {
+        "key": "autoMedia",
+        "type": "bool",
+        "label": "Automatically play a context's music",
+        "defaultValue": false
+      },
+      {
+        "key": "autoNotifications",
+        "type": "bool",
+        "label": "Automatically change Do Not Disturb",
+        "defaultValue": false
+      },
+      {
+        "key": "learnAccepted",
+        "type": "bool",
+        "label": "Learn from accepted suggestions",
+        "defaultValue": true
+      },
+      {
+        "key": "activateThreshold",
+        "type": "integer",
+        "label": "Activate above (%)",
+        "min": 30,
+        "max": 100,
+        "step": 5,
+        "defaultValue": 70
+      },
+      {
+        "key": "exitThreshold",
+        "type": "integer",
+        "label": "Deactivate below (%)",
+        "min": 0,
+        "max": 90,
+        "step": 5,
+        "defaultValue": 40
+      },
+      {
+        "key": "debounceSec",
+        "type": "integer",
+        "label": "Hold steady before switching (seconds)",
+        "min": 0,
+        "max": 120,
+        "step": 1,
+        "defaultValue": 8
+      },
+      {
+        "key": "pollIntervalSec",
+        "type": "integer",
+        "label": "Detection interval (seconds)",
+        "min": 2,
+        "max": 60,
+        "step": 1,
+        "defaultValue": 5
+      }
     ]
   }
 }

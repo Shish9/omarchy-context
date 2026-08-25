@@ -445,6 +445,39 @@ Panel {
       tint: root.active ? root.foreground : root.dim
     }
 
+    // Music a context started stays visible and stoppable from here, so it can
+    // never become audio the user cannot trace back to something.
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+      visible: root.service !== null && root.service.mediaPlaying
+
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        text: "♪"
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - Style.space(90)
+        text: root.service ? root.service.mediaLabel : ""
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
+      }
+      Button {
+        text: "Stop"
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        fontSize: Style.font.caption
+        bordered: true
+        onClicked: if (root.service) root.service.stopMedia()
+      }
+    }
+
     PanelSeparator { foreground: root.foreground }
 
     Column {
@@ -813,6 +846,7 @@ Panel {
     SettingToggle { key: "autoWorkspace"; label: "Switch workspaces automatically"; fallback: false }
     SettingToggle { key: "autoLaunch"; label: "Launch configured apps automatically"; fallback: false }
     SettingToggle { key: "autoAudio"; label: "Change volume automatically"; fallback: false }
+    SettingToggle { key: "autoMedia"; label: "Play a context's music automatically"; fallback: false }
     SettingToggle { key: "autoNotifications"; label: "Change Do Not Disturb automatically"; fallback: false }
 
     SectionLabel { text: "LEARNING" }

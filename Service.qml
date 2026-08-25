@@ -8,6 +8,7 @@ import Quickshell.Services.Pipewire
 import "engine/Contexts.js" as Contexts
 import "engine/Scoring.js" as Scoring
 import "engine/Engine.js" as EngineCore
+import "engine/Media.js" as Media
 
 // Omarchy Context — the headless half.
 //
@@ -70,13 +71,20 @@ Item {
     return false
   }
 
+  // Audio playing counts as a signal -- unless it is our own. A context that
+  // starts music would otherwise raise the Media score on the next tick, and
+  // the engine would be reacting to its own output. Priority already keeps
+  // Media from displacing Development, but a detector that believes its own
+  // noise is wrong even when the ranking hides it, so the plugin's own stream
+  // is discounted from the count.
   readonly property bool playbackActive: {
     if (!setting("detectAudio", true)) return false
+    var streams = 0
     for (var i = 0; i < audioNodes.length; i++) {
       var node = audioNodes[i]
-      if (node && node.isStream && node.isSink === true && !(node.audio && node.audio.muted)) return true
+      if (node && node.isStream && node.isSink === true && !(node.audio && node.audio.muted)) streams += 1
     }
-    return false
+    return streams > (service.mediaPlaying ? 1 : 0)
   }
 
   function setting(name, fallback) {
@@ -119,6 +127,7 @@ Item {
         launchApps: setting("autoLaunch", false) === true,
         closeApps: false,
         audio: setting("autoAudio", false) === true,
+        media: setting("autoMedia", false) === true,
         notifications: setting("autoNotifications", false) === true
       },
       privacy: { history: setting("history", true) === true, localOnly: true },
@@ -336,12 +345,17 @@ Item {
     return out
   }
 
+  function discountOwnMedia(processes) {
+    if (!service.mediaPlaying || !service.mediaProcessName) return processes
+    return Media.mediaDiscountOwnPlayer(processes, service.mediaProcessName)
+  }
+
   function collectSignals() {
     var now = new Date()
     var probeOn = setting("detectProcesses", true) === true
     var data = service.probeData || {}
     return {
-      processes: probeOn ? (data.processes || []) : [],
+      processes: probeOn ? discountOwnMedia(data.processes || []) : [],
       ports: probeOn ? (data.ports || []) : [],
       games: probeOn ? (data.games || []) : [],
       projects: setting("detectProjects", true) === true ? (data.projects || []) : [],
@@ -433,7 +447,8 @@ Item {
   // touches the desktop is additionally gated on its automation toggle, all of
   // which are off by default.
 
-  readonly property var allowedActions: ["workspace", "notifications", "launch", "openUrl", "volume", "indicator"]
+  readonly property var allowedActions: ["workspace", "notifications", "launch", "openUrl",
+                                         "volume", "media", "stopMedia", "indicator"]
 
   function runActions(context, phase) {
     if (!context || !Array.isArray(context.actions)) return
@@ -465,10 +480,141 @@ Item {
           if (automation.audio !== true) break
           setVolume(Number(action.value))
           break
+        case "media":
+          if (automation.media !== true) break
+          // Passed through unstringified: `value` may be a list of sources, and
+          // String() on an array would join them into one nonsense URL.
+          playMedia(action.value, action.volume)
+          break
+        case "stopMedia":
+          if (automation.media !== true) break
+          stopMedia()
+          break
         case "indicator":
           break // the indicator is always live; the action is a no-op marker
       }
     }
+  }
+
+  // ------------------------------------------------------------------- media
+  //
+  // One player, one stream. mpv is used rather than a browser tab because it
+  // costs almost nothing, needs no window, and -- with mpv-mpris present --
+  // publishes over MPRIS, so what the context started shows up in Omarchy's own
+  // media widget and answers the media keys like any other player. The user
+  // stays in charge of it by every means they already have.
+
+  property string mediaSource: ""
+  property var mediaSources: []
+  property int mediaIndex: 0
+  property double mediaStartedAt: 0
+  property real mediaVolume: -1
+  property bool mediaStopping: false
+  property string mediaProcessName: ""
+  readonly property bool mediaPlaying: mediaPlayer.running
+  readonly property string mediaLabel: Media.mediaLabelFor(mediaSource, service.home)
+
+  // A stream that dies in the first few seconds never played; one that ends
+  // after an hour is a broadcast that finished. Only the first is worth
+  // failing over from.
+  readonly property int mediaFailureWindowMs: 20000
+
+  Process {
+    id: mediaPlayer
+    onExited: function (exitCode) {
+      if (service.mediaStopping) {
+        service.mediaStopping = false
+        return
+      }
+      var ranFor = Date.now() - service.mediaStartedAt
+      var failedEarly = exitCode !== 0 || ranFor < service.mediaFailureWindowMs
+      console.log("omarchy-context: media source ended", JSON.stringify({
+        source: service.mediaSource, exitCode: exitCode, ranForMs: ranFor,
+        failedEarly: failedEarly, index: service.mediaIndex,
+        of: service.mediaSources.length
+      }))
+
+      // Live streams rot: a URL that worked last month returns "this live
+      // stream is not available" today. Rather than leave the user in silence
+      // wondering, walk down the list they configured.
+      if (failedEarly && service.mediaIndex + 1 < service.mediaSources.length) {
+        service.mediaIndex += 1
+        service.startMediaSource()
+        return
+      }
+
+      var exhausted = failedEarly
+      service.mediaSource = ""
+      service.publish()
+      if (exhausted) service.reportMediaFailure()
+    }
+  }
+
+  // Silence is an ambiguous failure mode -- the user cannot tell "the action is
+  // off" from "the stream is dead". Say so once, and only once per attempt.
+  function reportMediaFailure() {
+    if (setting("notifications", true) !== true) return
+    mediaNotifier.command = [
+      "notify-send", "--app-name=Omarchy Context", "--expire-time=6000",
+      "♪  Could not play this context's music",
+      "Every configured source failed. Check the sources in contexts.json."
+    ]
+    mediaNotifier.running = true
+  }
+
+  Process { id: mediaNotifier }
+
+  // `value` may be one source or a list of them, tried in order.
+  function playMedia(source, volume) {
+    var sources = Array.isArray(source) ? source.slice(0) : [source]
+    var playable = []
+    for (var i = 0; i < sources.length; i++) {
+      if (Media.mediaCommandFor(sources[i], service.home, volume)) playable.push(String(sources[i]))
+      else console.warn("omarchy-context: refusing unplayable media source:", sources[i])
+    }
+    if (playable.length === 0) return false
+
+    // Re-entering a context whose music is already playing must not restart the
+    // track. Nothing is more obviously broken than a song starting over every
+    // time the desktop re-detects what you were already doing.
+    if (mediaPlayer.running && playable.indexOf(service.mediaSource) !== -1) return true
+
+    service.mediaSources = playable
+    service.mediaIndex = 0
+    service.mediaVolume = (volume === undefined || volume === null) ? -1 : Number(volume)
+    return startMediaSource()
+  }
+
+  function startMediaSource() {
+    var source = service.mediaSources[service.mediaIndex]
+    var volume = service.mediaVolume < 0 ? undefined : service.mediaVolume
+    var command = Media.mediaCommandFor(source, service.home, volume)
+    if (!command) return false
+    service.mediaProcessName = String(command[0])
+
+    if (mediaPlayer.running) {
+      service.mediaStopping = true
+      mediaPlayer.running = false
+    }
+    service.mediaSource = source
+    service.mediaStartedAt = Date.now()
+    mediaPlayer.command = command
+    mediaPlayer.running = true
+    service.publish()
+    return true
+  }
+
+  function stopMedia() {
+    service.mediaSources = []
+    service.mediaIndex = 0
+    if (!mediaPlayer.running) {
+      service.mediaSource = ""
+      return
+    }
+    service.mediaStopping = true
+    mediaPlayer.running = false
+    service.mediaSource = ""
+    service.publish()
   }
 
   function setDoNotDisturb(enabled) {
@@ -669,6 +815,7 @@ Item {
       service.respondToSuggestion(id, answer)
       return "ok"
     }
+    function stopMusic(): string { service.stopMedia(); return "ok" }
     function refresh(): string { service.scheduleTick(); return "ok" }
     function reload(): string { contextsFile.reload(); return "ok" }
     function clearHistory(): string { service.clearHistory(); return "ok" }
@@ -711,6 +858,9 @@ Item {
         }
       }),
       automation: snap.automation,
+      media: service.mediaPlaying
+        ? { playing: true, source: Media.mediaLabelFor(service.mediaSource, service.home) }
+        : { playing: false, source: "" },
       probe: {
         processes: (service.probeData.processes || []).length,
         windows: service.toplevels.length,

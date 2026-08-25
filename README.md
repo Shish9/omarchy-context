@@ -316,6 +316,8 @@ A context may carry actions. There are six, and there is deliberately no
 | `launch` | a `.desktop` entry id | Automatically launch applications |
 | `openUrl` | an `http(s)://` URL | Automatically launch applications |
 | `volume` | 0–100 | Automatically change audio |
+| `media` | a stream URL, a path in `$HOME`, or a list | Play a context's music |
+| `stopMedia` | — | Play a context's music |
 | `indicator` | — | always on |
 
 ```jsonc
@@ -329,6 +331,50 @@ A context may carry actions. There are six, and there is deliberately no
 `when` is `enter` (default) or `exit`. Every action is validated before it runs:
 workspace names are pattern-checked, desktop entry ids are pattern-checked, URLs
 must be `http` or `https`, volumes are clamped. Anything else is ignored.
+
+### Music for a context
+
+The `media` action plays something while a context is active — lofi while you
+code, silence while you are in a meeting.
+
+```jsonc
+"actions": [
+  { "type": "media",
+    "when": "enter",
+    "volume": 45,
+    "value": [
+      "https://www.youtube.com/watch?v=4xDzrJKXOOY",
+      "https://ice6.somafm.com/groovesalad-256-mp3",
+      "~/Music/lofi"
+    ] }
+]
+```
+
+It uses **mpv**, not a browser tab: no window, negligible CPU, and — with
+`mpv-mpris` installed, which Omarchy already has — it publishes over MPRIS. So
+music a context started appears in Omarchy's own media widget and answers your
+media keys like any other player. The Context panel also shows what is playing
+with a **Stop** button next to it, so audio is never something you cannot trace
+back to a context.
+
+`value` may be a single source or **a list tried in order**. Live streams rot —
+a URL that worked last month starts returning "this live stream is not
+available" — so if a source dies within the first 20 seconds the plugin moves
+to the next one. Put a fragile favourite first and something durable behind it;
+a direct radio stream needs no `yt-dlp` and effectively never breaks. If every
+source fails you get one notification rather than silence you have to
+investigate.
+
+A source is either an `http(s)` URL or a path **inside your home directory**.
+Nothing else is playable: not `file://`, not a relative path, not one that
+climbs out of `$HOME`, not a shell fragment. A folder is shuffled and looped, a
+single file is looped. Volume is optional — omit it and mpv keeps whatever your
+own configuration says.
+
+Re-entering a context whose music is already playing does **not** restart the
+track. Add `{ "type": "stopMedia", "when": "exit" }` if you want the music to
+stop when the context does; leave it out and it keeps playing until you stop it
+from the media widget, your media keys, or `omarchy-context stop-music`.
 
 **Every automation toggle is off after install.** Until you turn one on, the
 plugin observes and tells you what it sees, and nothing else.
@@ -350,7 +396,7 @@ settings UI, or directly in `shell.json`. All three write the same place.
 ```
 General      detection · indicator · bar label · suggestions · notifications
 Detection    processes · windows · projects · audio · time
-Automation   workspaces · launch apps · audio · Do Not Disturb    (all off)
+Automation   workspaces · launch apps · audio · music · Do Not Disturb  (all off)
 Learning     learn from accepted suggestions
 Privacy      store context history
 Thresholds   activate % · deactivate % · debounce · detection interval
@@ -374,6 +420,7 @@ omarchy-context create "LifeOS" 💻  # build a context from what is running
 omarchy-context panel               # open the panel
 omarchy-context switcher            # open the switcher
 omarchy-context edit                # contexts.json in $EDITOR
+omarchy-context stop-music          # stop music a context started
 omarchy-context refresh             # force a detection pass
 omarchy-context clear-history
 omarchy-context reset-learning      # forget every learned "always"
@@ -445,6 +492,23 @@ and fails if it finds one:
 
 Turn history off in Settings, or erase it with `omarchy-context clear-history`.
 
+### One honest footnote about the network
+
+If you configure a `media` action with a stream URL, mpv fetches that stream,
+and `yt-dlp` contacts the site to resolve it. That is a request, and pretending
+otherwise would be dishonest.
+
+What it is not: **no context data is involved**. The plugin does not send what
+you are doing, which context is active, what you have open, or anything else —
+it hands a URL you wrote down to a media player, exactly as if you had typed
+`mpv <url>` yourself. The action is off until you enable it, it ships with no
+URL of its own, and a local folder under `~/Music` does the same job with no
+network at all.
+
+Everything else in this section stands unconditionally: detection, scoring,
+history and learning never touch the network, and there is no code in the plugin
+that could.
+
 ---
 
 ## Security
@@ -509,6 +573,7 @@ polls them.
                     │  Contexts.js      │  what a context is
                     │  Scoring.js       │  signals → confidence
                     │  Engine.js        │  state machine, hysteresis
+                    │  Media.js         │  source → argv, validated
                     └───────────────────┘
 ```
 
@@ -593,6 +658,13 @@ Settings → activation threshold and debounce.
 
 **It asked once and never again.** *Ignore* snoozes a context for 15 minutes.
 `omarchy-context reset-learning` clears every learned answer.
+
+**The music does not play.**
+Check the toggle first: Settings → *Play a context's music automatically*, off
+by default like every automation. Then check the source resolves —
+`yt-dlp -g "<url>"` for a stream, or `mpv <path>` for a folder. The shell logs
+every source that ends and why: `journalctl --user -f | grep "media source"`.
+If every configured source fails you get a notification saying so.
 
 **My edit to `contexts.json` did nothing.**
 It has to be valid JSON — an invalid file is refused and the previous contexts

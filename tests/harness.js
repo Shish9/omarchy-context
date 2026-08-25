@@ -6,14 +6,14 @@ const fs = require("fs");
 const path = require("path");
 
 const ENGINE_DIR = path.join(__dirname, "..", "engine");
-const SOURCES = ["Contexts.js", "Scoring.js", "Engine.js"];
+const SOURCES = ["Contexts.js", "Scoring.js", "Engine.js", "Media.js"];
 
 const source = SOURCES.map((file) =>
   fs.readFileSync(path.join(ENGINE_DIR, file), "utf8")
 ).join("\n");
 
 const api = new Function(
-  source + "\n;return { builtinContexts, createEngine, scoreAll, scoreContext, bestCandidate, resultFor, engineDefaultSettings };"
+  source + "\n;return { builtinContexts, createEngine, scoreAll, scoreContext, bestCandidate, resultFor, engineDefaultSettings, mediaCommandFor, mediaLabelFor, mediaDiscountOwnPlayer };"
 )();
 
 const HOME = "/home/tester";

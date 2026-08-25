@@ -97,6 +97,9 @@ cmd_status() {
     "Locked:",
     "  " + (if (.locked // "") == "" then "no" else .locked end),
     "",
+    "Music:",
+    "  " + (if .media.playing then .media.source else "not playing" end),
+    "",
     "Detection:",
     "  " + ((.probe.processes | tostring)) + " processes, " +
       ((.probe.windows | tostring)) + " windows, " +
@@ -163,6 +166,7 @@ Usage: omarchy-context <command> [args]
   create <name> [icon]      Build a custom context from what is running now
   panel                     Open the Context panel
   switcher                  Open the context switcher
+  stop-music                Stop music a context started
   refresh                   Force a detection pass
   reload                    Re-read contexts.json
   edit                      Open contexts.json in \$EDITOR
@@ -190,6 +194,7 @@ case "$command" in
   create)         [[ -n ${1:-} ]] || die "create needs a name"; call create "$1" "${2:-✦}"; echo ;;
   panel)          call panel >/dev/null; ;;
   switcher)       call switcher >/dev/null; ;;
+  stop-music)     call stopMusic; echo ;;
   refresh)        call refresh; echo ;;
   reload)         call reload; echo ;;
   clear-history)  call clearHistory; echo ;;

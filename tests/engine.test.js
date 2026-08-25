@@ -510,7 +510,8 @@ describe("Safety and privacy", () => {
   });
 
   it("no built-in context ships an action that runs a command", () => {
-    const allowed = ["workspace", "notifications", "launch", "openUrl", "volume", "indicator"];
+    const allowed = ["workspace", "notifications", "launch", "openUrl", "volume",
+                     "media", "stopMedia", "indicator"];
     for (const context of api.builtinContexts()) {
       for (const action of context.actions || []) {
         assert(allowed.indexOf(action.type) !== -1, `${context.id} declares a disallowed action: ${action.type}`);
@@ -528,6 +529,117 @@ describe("Safety and privacy", () => {
     for (const forbidden of ["require(", "XMLHttpRequest", "fetch(", "WebSocket", "import("]) {
       assert(source.indexOf(forbidden) === -1, `Engine.js must not reference ${forbidden}`);
     }
+  });
+});
+
+// -------------------------------------------------------------------- media
+
+describe("Media sources", () => {
+  const HOME_DIR = "/home/tester";
+
+  function command(source, volume) {
+    return api.mediaCommandFor(source, HOME_DIR, volume);
+  }
+
+  it("plays an http(s) stream, audio only", () => {
+    const argv = command("https://www.youtube.com/watch?v=jfKfPfyJRdk");
+    assert(argv !== null, "a youtube url should be playable");
+    assertEqual(argv[0], "mpv");
+    assert(argv.includes("--no-video"), "video is never requested");
+    assert(argv.includes("--ytdl-format=bestaudio/best"), "audio-only format");
+    assertEqual(argv[argv.length - 1], "https://www.youtube.com/watch?v=jfKfPfyJRdk");
+  });
+
+  it("plays a folder inside the home directory, shuffled", () => {
+    const argv = command("~/Music/lofi");
+    assert(argv !== null);
+    assert(argv.includes("--shuffle"), "a folder is shuffled");
+    assertEqual(argv[argv.length - 1], HOME_DIR + "/Music/lofi");
+  });
+
+  it("plays a single file without shuffling it", () => {
+    const argv = command("~/Music/beats.mp3");
+    assert(argv !== null);
+    assert(!argv.includes("--shuffle"), "a single file is not a playlist");
+  });
+
+  it("clamps a volume and keeps it an option, not a file", () => {
+    const loud = command("~/Music/lofi", 900);
+    assert(loud.includes("--volume=100"));
+    const quiet = command("~/Music/lofi", -5);
+    assert(quiet.includes("--volume=0"));
+    assertEqual(loud[loud.length - 1], HOME_DIR + "/Music/lofi", "the source stays last");
+  });
+
+  it("leaves the volume alone when none is configured", () => {
+    const argv = command("~/Music/lofi");
+    assert(!argv.some((part) => part.indexOf("--volume") === 0),
+      "no volume option means mpv keeps the user's own setting");
+  });
+
+  it("refuses anything outside the home directory", () => {
+    assertEqual(command("/etc/passwd"), null);
+    assertEqual(command("/usr/bin/mpv"), null);
+    assertEqual(command("~/../../etc/shadow"), null, "climbing out of home is refused");
+    assertEqual(command("~/Music/../../.ssh/id_rsa"), null);
+  });
+
+  it("refuses every scheme but http and https", () => {
+    for (const source of ["file:///etc/passwd", "ftp://host/x", "javascript:alert(1)",
+                          "data:text/plain,x", "//evil.test/x", "evil.test/x"]) {
+      assertEqual(command(source), null, `${source} must not be playable`);
+    }
+  });
+
+  it("refuses a source that tries to be a command", () => {
+    for (const source of ["; rm -rf /", "$(id)", "`id`", "x && curl evil.test",
+                          "https://ok.test/a b", "--script=/tmp/evil.lua"]) {
+      assertEqual(command(source), null, `${source} must not be playable`);
+    }
+  });
+
+  it("never produces anything but an argv array", () => {
+    const argv = command("https://ok.test/stream.mp3", 50);
+    assert(Array.isArray(argv), "the result is an array, so there is no shell to inject into");
+    for (const part of argv) {
+      assertEqual(typeof part, "string");
+      assert(part.indexOf("\n") === -1 && part.indexOf(";") === -1 || part.indexOf("http") === 0,
+        `argv entry looks unsafe: ${part}`);
+    }
+  });
+
+  it("does not read its own player back as a signal", () => {
+    const processes = [{ name: "code", count: 1 }, { name: "mpv", count: 1 }];
+    const discounted = api.mediaDiscountOwnPlayer(processes, "mpv");
+    assertEqual(discounted.length, 1, "our own mpv is gone");
+    assertEqual(discounted[0].name, "code");
+
+    // And the consequence that actually matters: Media must not light up
+    // because a Development context started some music.
+    const scored = score(signals({ processes: discounted.map((p) => p.name) }));
+    assertEqual(confidenceOf(scored, "media"), 0, "the plugin's own music is not evidence");
+  });
+
+  it("still counts a player the user started themselves", () => {
+    const processes = [{ name: "mpv", count: 2 }];
+    const discounted = api.mediaDiscountOwnPlayer(processes, "mpv");
+    assertEqual(discounted.length, 1, "the second mpv survives");
+    assertEqual(discounted[0].count, 1);
+
+    const scored = score(signals({ processes: ["mpv"] }));
+    assertAbove(confidenceOf(scored, "media"), 0, "a user's own player is evidence");
+  });
+
+  it("discounts nothing when no player of ours is running", () => {
+    const processes = [{ name: "mpv", count: 1 }, { name: "code", count: 1 }];
+    assertEqual(api.mediaDiscountOwnPlayer(processes, "").length, 2);
+  });
+
+  it("labels a source without spelling the whole thing out", () => {
+    assertEqual(api.mediaLabelFor("https://www.youtube.com/watch?v=jfKfPfyJRdk", HOME_DIR),
+      "www.youtube.com");
+    assertEqual(api.mediaLabelFor("~/Music/lofi", HOME_DIR), "lofi");
+    assertEqual(api.mediaLabelFor("", HOME_DIR), "");
   });
 });
 
