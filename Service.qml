@@ -76,15 +76,31 @@ Item {
   // the engine would be reacting to its own output. Priority already keeps
   // Media from displacing Development, but a detector that believes its own
   // noise is wrong even when the ranking hides it, so the plugin's own stream
-  // is discounted from the count.
+  // is skipped.
+  //
+  // Skipped, specifically -- not subtracted. Counting the streams and taking
+  // one off whenever our player was running discounted a stream whether or not
+  // ours was among them: for the seconds yt-dlp spends resolving a URL, mpv has
+  // no stream yet, and the one going missing was the user's own music. The pid
+  // says which node is really ours.
   readonly property bool playbackActive: {
     if (!setting("detectAudio", true)) return false
-    var streams = 0
+    var ownPid = service.mediaPlaying ? Number(mediaPlayer.processId || 0) : 0
+    var spentMaybe = false
     for (var i = 0; i < audioNodes.length; i++) {
       var node = audioNodes[i]
-      if (node && node.isStream && node.isSink === true && !(node.audio && node.audio.muted)) streams += 1
+      if (!node || !node.isStream || node.isSink !== true) continue
+      if (node.audio && node.audio.muted) continue
+      if (ownPid > 0) {
+        var whose = Media.mediaNodeOwnership(node.properties, ownPid, service.mediaProcessName)
+        if (whose === "own") continue
+        // At most one unidentifiable stream is written off as ours. A second
+        // one really is a second player, and that is evidence.
+        if (whose === "maybe" && !spentMaybe) { spentMaybe = true; continue }
+      }
+      return true
     }
-    return streams > (service.mediaPlaying ? 1 : 0)
+    return false
   }
 
   function setting(name, fallback) {
@@ -513,6 +529,17 @@ Item {
   property string mediaProcessName: ""
   readonly property bool mediaPlaying: mediaPlayer.running
   readonly property string mediaLabel: Media.mediaLabelFor(mediaSource, service.home)
+  // The source as mpv actually received it, with "~" expanded. The music bar
+  // needs this to recognise its own player: a local source comes back over
+  // MPRIS as a file:// url, never in the "~/Music/lofi" form stored here.
+  readonly property string mediaSourcePath: Media.mediaExpandHome(mediaSource, service.home)
+
+  // Whether mpv has a list it can move through, or one endless track. The
+  // music bar reads this to decide what its skip button should mean.
+  readonly property bool mediaIsPlaylist: Media.mediaSourceIsPlaylist(mediaSource, service.home)
+
+  // Invalidates a queued restart whose decision has since been overtaken.
+  property int mediaGeneration: 0
 
   // A stream that dies in the first few seconds never played; one that ends
   // after an hour is a broadcast that finished. Only the first is worth
@@ -526,8 +553,15 @@ Item {
         service.mediaStopping = false
         return
       }
+      // Both halves are required, and the `&&` is the whole point. mpv exits 0
+      // when it is asked to stop and non-zero when it could not play something,
+      // so a clean exit is the user: the media keys, Omarchy's own media
+      // widget, `q` in a terminal. Treating that as a dead stream -- which an
+      // `||` here did -- meant stopping the music ten seconds in made the
+      // engine "fail over" and start the next source, so the thing the user
+      // had just switched off came straight back.
       var ranFor = Date.now() - service.mediaStartedAt
-      var failedEarly = exitCode !== 0 || ranFor < service.mediaFailureWindowMs
+      var failedEarly = exitCode !== 0 && ranFor < service.mediaFailureWindowMs
       console.log("omarchy-context: media source ended", JSON.stringify({
         source: service.mediaSource, exitCode: exitCode, ranForMs: ranFor,
         failedEarly: failedEarly, index: service.mediaIndex,
@@ -577,11 +611,25 @@ Item {
     // Re-entering a context whose music is already playing must not restart the
     // track. Nothing is more obviously broken than a song starting over every
     // time the desktop re-detects what you were already doing.
-    if (mediaPlayer.running && playable.indexOf(service.mediaSource) !== -1) return true
-
+    //
+    // The new list is adopted either way, which is the part that used to be
+    // skipped: returning before these lines left a fresh context holding the
+    // previous one's failover chain. Switch from a context playing [a, b] to
+    // one configured with only [a] and the music was right, but the moment `a`
+    // died the engine fell through to `b` -- a source the new context never
+    // named. The index is re-pointed at whatever is actually playing so the
+    // chain carries on from the right rung.
+    var keepPlaying = mediaPlayer.running && playable.indexOf(service.mediaSource) !== -1
+    service.mediaGeneration += 1
     service.mediaSources = playable
-    service.mediaIndex = 0
+    // Applies to the next source rather than the current one; mpv's volume is
+    // set on its command line, and the running player is not restarted here.
     service.mediaVolume = (volume === undefined || volume === null) ? -1 : Number(volume)
+    if (keepPlaying) {
+      service.mediaIndex = playable.indexOf(service.mediaSource)
+      return true
+    }
+    service.mediaIndex = 0
     return startMediaSource()
   }
 
@@ -617,19 +665,26 @@ Item {
 
     service.mediaStopping = true
     mediaPlayer.running = false
-    Qt.callLater(function () { service.startMediaSource() })
+    service.mediaGeneration += 1
+    var generation = service.mediaGeneration
+    Qt.callLater(function () {
+      // A context change or a stop landing between the kill and this callback
+      // has already decided what should be playing. Restarting from the index
+      // this skip picked would then be an audible rewind of something else.
+      if (generation !== service.mediaGeneration) return
+      service.startMediaSource()
+    })
     return true
   }
 
   function stopMedia() {
     service.mediaSources = []
     service.mediaIndex = 0
-    if (!mediaPlayer.running) {
-      service.mediaSource = ""
-      return
+    service.mediaGeneration += 1
+    if (mediaPlayer.running) {
+      service.mediaStopping = true
+      mediaPlayer.running = false
     }
-    service.mediaStopping = true
-    mediaPlayer.running = false
     service.mediaSource = ""
     service.publish()
   }

@@ -13,7 +13,7 @@ const source = SOURCES.map((file) =>
 ).join("\n");
 
 const api = new Function(
-  source + "\n;return { builtinContexts, createEngine, scoreAll, scoreContext, bestCandidate, resultFor, engineDefaultSettings, mediaCommandFor, mediaLabelFor, mediaDiscountOwnPlayer };"
+  source + "\n;return { builtinContexts, createEngine, scoreAll, scoreContext, bestCandidate, resultFor, engineDefaultSettings, mediaCommandFor, mediaLabelFor, mediaDiscountOwnPlayer, mediaSourceIsPlaylist, mediaNodeOwnership, mediaExpandHome };"
 )();
 
 const HOME = "/home/tester";

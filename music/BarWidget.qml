@@ -39,6 +39,11 @@ BarWidget {
   readonly property string engineSource: contextService ? String(contextService.mediaSource || "") : ""
   readonly property string engineLabel: contextService ? String(contextService.mediaLabel || "") : ""
   readonly property var engineSources: contextService && contextService.mediaSources ? contextService.mediaSources : []
+  // The source as mpv received it: "~/Music/lofi" expanded to a real path. The
+  // raw form is what the engine stores and what the SOURCES list shows; this is
+  // the only form a player will ever report back.
+  readonly property string engineSourcePath: contextService ? String(contextService.mediaSourcePath || "") : ""
+  readonly property bool engineIsPlaylist: contextService ? contextService.mediaIsPlaylist === true : false
   readonly property int engineIndex: contextService ? Number(contextService.mediaIndex || 0) : 0
   readonly property real engineStartedAt: contextService ? Number(contextService.mediaStartedAt || 0) : 0
   readonly property var engineContext: contextService && contextService.snapshot
@@ -55,22 +60,43 @@ BarWidget {
     return url === undefined || url === null ? "" : String(url)
   }
 
+  // Does this url name the thing the engine put on? A url source is reported
+  // back verbatim, but a local one is not: the engine stores "~/Music/lofi"
+  // while mpv reports "file:///home/you/Music/lofi/track.mp3". Comparing only
+  // the raw form meant every local source failed to match and fell through to
+  // the fallback below.
+  function urlMatchesSource(url) {
+    if (url === "") return false
+    if (engineSource !== "" && url === engineSource) return true
+    if (engineSourcePath === "") return false
+    // Players percent-encode file urls, and the paths that need decoding are
+    // exactly the ones with spaces: "~/Music/Lo Fi Beats" comes back as
+    // "Lo%20Fi%20Beats" and would never match the path we handed over.
+    var decoded = url
+    try { decoded = decodeURIComponent(url) } catch (e) { decoded = url }
+    var prefix = "file://" + engineSourcePath
+    // A folder matches any file inside it, since that is what mpv is playing.
+    return decoded === prefix || decoded.indexOf(prefix + "/") === 0
+  }
+
   // Music can start while the user already has three other players open, so the
-  // player showing *our* stream is matched on the source url the engine handed
-  // to mpv. Falling back to "any mpv" covers a player that publishes no url;
-  // falling back no further is deliberate, since adopting an unrelated player
-  // would put a Stop button under someone else's music.
+  // player showing *our* stream is matched on the source the engine handed to
+  // mpv. The fallback covers a player that publishes no url at all -- but only
+  // when there is exactly one mpv on the bus. With two and neither claiming our
+  // source, either choice is a guess, and guessing wrong puts a Stop button and
+  // a volume slider under someone else's music: the user's own mpv, playing
+  // their own film. Showing nothing is the honest answer there.
   function pickPlayer() {
     if (!enginePlaying) return null
-    var fallback = null
+    var mpvs = []
     for (var i = 0; i < players.length; i++) {
       var candidate = players[i]
       if (!candidate) continue
-      if (engineSource !== "" && sourceUrlOf(candidate) === engineSource) return candidate
+      if (urlMatchesSource(sourceUrlOf(candidate))) return candidate
       var name = String(candidate.dbusName || candidate.desktopEntry || candidate.identity || "").toLowerCase()
-      if (!fallback && name.indexOf("mpv") !== -1) fallback = candidate
+      if (name.indexOf("mpv") !== -1) mpvs.push(candidate)
     }
-    return fallback
+    return mpvs.length === 1 ? mpvs[0] : null
   }
 
   readonly property string trackTitle: player ? String(player.trackTitle || "") : ""
@@ -83,11 +109,14 @@ BarWidget {
 
   // For the first seconds of a stream -- while yt-dlp is still resolving it --
   // mpv publishes the tail of the url as the title, so the bar would read
-  // "watch?v=4xDzrJKXOOY" until the real one arrives. Anything the url already
-  // contains is the player echoing us rather than telling us something, and a
-  // real title never is: it comes from the stream's own metadata.
+  // "watch?v=4xDzrJKXOOY" until the real one arrives.
+  //
+  // The echo is always the *end* of the url, and testing for that rather than
+  // for any substring matters: somafm's groovesalad stream really does publish
+  // titles containing "groovesalad", and a plain indexOf threw every one of
+  // them away in favour of the bare host.
   readonly property bool titleIsPlaceholder: trackTitle !== "" && engineSource !== ""
-    && engineSource.indexOf(trackTitle) !== -1
+    && engineSource.slice(-trackTitle.length) === trackTitle
 
   // A stream that has not published metadata yet -- and one whose player never
   // will -- still has a host, and a host is a better answer than an echo of the
@@ -120,8 +149,16 @@ BarWidget {
 
   // --------------------------------------------------------------- bar content
 
+  // Above the click-catcher below, and it has to be said here rather than on
+  // the skip button: z sorts an item against its own siblings, so a z on the
+  // button only orders it within this Row. The catcher is a sibling of the Row
+  // and is declared after it, which without this would leave it covering the
+  // skip button entirely -- clicking the arrow would open the popup, and it
+  // would never even light up on hover. Everything else in here ignores the
+  // mouse, so those clicks still fall through to the catcher.
   Row {
     id: content
+    z: 1
     anchors.centerIn: parent
     spacing: Style.space(7)
 
@@ -184,7 +221,6 @@ BarWidget {
       color: skipHover.containsMouse ? root.foreground : root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.body
-      z: 2
 
       Behavior on color { ColorAnimation { duration: 140 } }
 
@@ -237,7 +273,14 @@ BarWidget {
   // playing. A folder of local music is an actual playlist, so mpv can advance
   // inside it; a live stream is one endless track, where the only meaningful
   // next is the next source the context was given.
+  //
+  // The engine decides which, because MPRIS cannot be trusted to. Every source
+  // is its own mpv holding a one-entry playlist, and --loop-playlist=inf makes
+  // mpv advertise CanGoNext for it regardless -- so taking canGoNext at face
+  // value made skip restart the very stream the listener was escaping, while
+  // the tooltip promised "Next track".
   readonly property bool canSkipTrack: player !== null && player.canGoNext === true
+    && engineIsPlaylist
   readonly property bool canSkipSource: engineSources.length > 1
   readonly property bool canSkip: canSkipTrack || canSkipSource
 

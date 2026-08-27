@@ -76,6 +76,15 @@ for tool in qs omarchy-shell python3 jq; do
 done
 ok "quickshell, omarchy-shell, python3, jq"
 
+# Not a hard requirement: the media action is opt-in and off after install, so a
+# desktop that never turns it on never needs mpv. Worth saying now anyway --
+# without it the action fails through every source and lands the user on a
+# notification that points at contexts.json, which is not where the problem is.
+if ! command -v mpv >/dev/null 2>&1; then
+  warn "mpv was not found; a context's 'media' action will have nothing to play"
+  warn "install it with: sudo pacman -S mpv mpv-mpris"
+fi
+
 if command -v hyprctl >/dev/null 2>&1 && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
   ok "Hyprland session detected"
 else

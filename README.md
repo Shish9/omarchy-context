@@ -322,7 +322,7 @@ so a typo makes a rule inert rather than dangerous.
 
 ## Actions
 
-A context may carry actions. There are six, and there is deliberately no
+A context may carry actions. There are eight, and there is deliberately no
 "run this command":
 
 | Action | `value` | Gated on |
@@ -375,17 +375,20 @@ back to a context.
 
 `value` may be a single source or **a list tried in order**. Live streams rot —
 a URL that worked last month starts returning "this live stream is not
-available" — so if a source dies within the first 20 seconds the plugin moves
-to the next one. Put a fragile favourite first and something durable behind it;
-a direct radio stream needs no `yt-dlp` and effectively never breaks. If every
-source fails you get one notification rather than silence you have to
-investigate.
+available" — so if a source *fails* within the first 20 seconds the plugin
+moves to the next one. Stopping it yourself is not a failure: mpv exits
+cleanly when you ask it to, so the media keys and the media widget stop the
+music rather than advancing it. Put a fragile favourite first and something
+durable behind it; a direct radio stream needs no `yt-dlp` and effectively
+never breaks. If every source fails you get one notification rather than
+silence you have to investigate.
 
 A source is either an `http(s)` URL or a path **inside your home directory**.
 Nothing else is playable: not `file://`, not a relative path, not one that
-climbs out of `$HOME`, not a shell fragment. A folder is shuffled and looped, a
-single file is looped. Volume is optional — omit it and mpv keeps whatever your
-own configuration says.
+climbs out of `$HOME`, not a shell fragment. Spaces in a path are fine — every
+source becomes one argument in an argument vector, never a shell word. A
+folder is shuffled and looped, a single file is looped. Volume is optional —
+omit it and mpv keeps whatever your own configuration says.
 
 Re-entering a context whose music is already playing does **not** restart the
 track. Add `{ "type": "stopMedia", "when": "exit" }` if you want the music to
