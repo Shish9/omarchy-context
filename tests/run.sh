@@ -29,7 +29,7 @@ node tests/probe.test.js || failed=1
 # business reading.
 
 section "Privacy audit"
-shipped=(manifest.json Service.qml engine ui helpers bin)
+shipped=(manifest.json Service.qml engine ui helpers bin music)
 
 if matches=$(grep -rInE 'https?://[a-zA-Z]|XMLHttpRequest|WebSocket|fetch\(|curl |wget |nc -|urllib|requests\.(get|post)' \
     "${shipped[@]}" 2>/dev/null | grep -vE '^\S+:\s*(//|#|\*)' | grep -v 'openUrl' | grep -v 'https?:\\/\\/'); then

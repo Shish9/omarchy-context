@@ -106,6 +106,21 @@ omarchy-shell shell rescanPlugins
 omarchy plugin enable omarchy-context.engine --section right
 ```
 
+### The music bar (optional)
+
+A context that plays music can also have its own now-playing readout: track
+title, a live level meter, volume, skip and stop. It ships as a second,
+widget-only plugin — Omarchy gives each plugin id exactly one bar widget, and
+this one wants its own slot, its own section, and its own off switch.
+
+```bash
+./music/install.sh                 # --yes, --section=left|center|right
+```
+
+It appears in the bar only while a context is actually playing something, and
+hides itself again when the music stops. It plays nothing itself; disabling it
+stops the display, never the music.
+
 ## Uninstallation
 
 ```bash
@@ -113,7 +128,8 @@ omarchy plugin enable omarchy-context.engine --section right
 ./uninstall.sh --purge    # also removes contexts, learned rules, and history
 ```
 
-Uninstalling removes only files this plugin installed. Your contexts and history
+Uninstalling removes the engine and, if it is installed, the music bar — only
+files this plugin installed. Your contexts and history
 live in your own config and state directories and are kept unless you ask for
 them to go.
 
@@ -374,7 +390,9 @@ own configuration says.
 Re-entering a context whose music is already playing does **not** restart the
 track. Add `{ "type": "stopMedia", "when": "exit" }` if you want the music to
 stop when the context does; leave it out and it keeps playing until you stop it
-from the media widget, your media keys, or `omarchy-context stop-music`.
+from the media widget, your media keys, or `omarchy-context stop-music`. When a
+context lists several sources, `omarchy-context next-music` (or the skip button
+in the music bar) moves to the next one by hand.
 
 **Every automation toggle is off after install.** Until you turn one on, the
 plugin observes and tells you what it sees, and nothing else.
@@ -420,6 +438,7 @@ omarchy-context create "LifeOS" 💻  # build a context from what is running
 omarchy-context panel               # open the panel
 omarchy-context switcher            # open the switcher
 omarchy-context edit                # contexts.json in $EDITOR
+omarchy-context next-music          # skip to the next source of the current context
 omarchy-context stop-music          # stop music a context started
 omarchy-context refresh             # force a detection pass
 omarchy-context clear-history

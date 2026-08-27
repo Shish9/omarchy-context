@@ -604,6 +604,23 @@ Item {
     return true
   }
 
+  // Skipping by hand. The failover path above only ever runs with a player that
+  // has already exited, so this is the one caller that has to take a live one
+  // down itself -- and it starts the next source a turn of the event loop
+  // later, rather than asking one Process to stop and start in the same turn
+  // and race its own exit signal. The exit that follows is the old player's,
+  // and `mediaStopping` is what keeps it from being read as a dead stream.
+  function nextMediaSource() {
+    if (service.mediaSources.length < 2) return false
+    service.mediaIndex = (service.mediaIndex + 1) % service.mediaSources.length
+    if (!mediaPlayer.running) return startMediaSource()
+
+    service.mediaStopping = true
+    mediaPlayer.running = false
+    Qt.callLater(function () { service.startMediaSource() })
+    return true
+  }
+
   function stopMedia() {
     service.mediaSources = []
     service.mediaIndex = 0
@@ -816,6 +833,7 @@ Item {
       return "ok"
     }
     function stopMusic(): string { service.stopMedia(); return "ok" }
+    function nextMusic(): string { return service.nextMediaSource() ? "ok" : "nothing to skip to" }
     function refresh(): string { service.scheduleTick(); return "ok" }
     function reload(): string { contextsFile.reload(); return "ok" }
     function clearHistory(): string { service.clearHistory(); return "ok" }

@@ -8,7 +8,9 @@
 set -uo pipefail
 
 PLUGIN_ID="omarchy-context.engine"
+MUSIC_ID="omarchy-context.music"
 PLUGIN_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$PLUGIN_ID"
+MUSIC_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$MUSIC_ID"
 BIN="$HOME/.local/bin/omarchy-context"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-context"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-context"
@@ -43,11 +45,22 @@ else
   warn "could not disable over IPC; the shell may not be running"
 fi
 
+# The music bar is a separate plugin id, and it is only ever installed
+# alongside the engine, so it goes out with it rather than being left behind
+# rendering nothing.
+if [[ -d $MUSIC_DIR ]]; then
+  omarchy plugin disable "$MUSIC_ID" >/dev/null 2>&1 && ok "music bar removed from the bar"
+fi
+
 step "Removing plugin files"
 if [[ -d $PLUGIN_DIR ]]; then
   rm -rf "$PLUGIN_DIR" && ok "$PLUGIN_DIR"
 else
   warn "$PLUGIN_DIR was not present"
+fi
+
+if [[ -d $MUSIC_DIR ]]; then
+  rm -rf "$MUSIC_DIR" && ok "$MUSIC_DIR"
 fi
 
 if [[ -f $BIN ]]; then

@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "omarchy-context.music",
+  "name": "Omarchy Context Music",
+  "version": "1.0.0",
+  "author": "Omarchy Context",
+  "license": "MIT",
+  "description": "Now playing for music a context started: track title, live level meter, volume and stop. Appears only while the context engine is playing something.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Context Music",
+    "description": "Shows what the current context is playing, with volume and stop.",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "center",
+    "defaults": {
+      "showTitle": true,
+      "scrollTitle": true,
+      "showArtist": true,
+      "levelMeter": true,
+      "wheelVolume": true,
+      "maxTitleWidth": 180,
+      "showSkip": true
+    },
+    "schema": [
+      {
+        "key": "showTitle",
+        "type": "bool",
+        "label": "Show the track title in the bar",
+        "defaultValue": true
+      },
+      {
+        "key": "scrollTitle",
+        "type": "bool",
+        "label": "Scroll titles too long to fit",
+        "defaultValue": true
+      },
+      {
+        "key": "showArtist",
+        "type": "bool",
+        "label": "Show the artist next to the title",
+        "defaultValue": true
+      },
+      {
+        "key": "levelMeter",
+        "type": "bool",
+        "label": "Animate the level meter",
+        "defaultValue": true
+      },
+      {
+        "key": "showSkip",
+        "type": "bool",
+        "label": "Show the skip button in the bar",
+        "defaultValue": true
+      },
+      {
+        "key": "wheelVolume",
+        "type": "bool",
+        "label": "Scroll over the widget to change volume",
+        "defaultValue": true
+      },
+      {
+        "key": "maxTitleWidth",
+        "type": "integer",
+        "label": "Title width before scrolling (px)",
+        "min": 60,
+        "max": 480,
+        "step": 10,
+        "defaultValue": 180
+      }
+    ]
+  }
+}
