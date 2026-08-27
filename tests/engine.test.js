@@ -577,6 +577,24 @@ describe("Media sources", () => {
       "no volume option means mpv keeps the user's own setting");
   });
 
+  it("plays a path with spaces in it", () => {
+    // Most real music folders have one. The result is an argv array, so the
+    // space is not a separator and never was.
+    const argv = command("~/Music/Lo Fi Beats");
+    assert(argv !== null, "a folder name with spaces is playable");
+    assertEqual(argv[argv.length - 1], HOME_DIR + "/Music/Lo Fi Beats");
+  });
+
+  it("tells a folder named with dots from a climb out of home", () => {
+    assert(command("~/Music/Vol..2") !== null, "'..' inside a name is just a name");
+    assertEqual(command("~/Music/../../etc"), null, "a real parent hop is refused");
+  });
+
+  it("refuses control characters in a path", () => {
+    assertEqual(command("~/Music/a\nb"), null);
+    assertEqual(command("~/Music/a\u0000b"), null);
+  });
+
   it("refuses anything outside the home directory", () => {
     assertEqual(command("/etc/passwd"), null);
     assertEqual(command("/usr/bin/mpv"), null);
@@ -633,6 +651,36 @@ describe("Media sources", () => {
   it("discounts nothing when no player of ours is running", () => {
     const processes = [{ name: "mpv", count: 1 }, { name: "code", count: 1 }];
     assertEqual(api.mediaDiscountOwnPlayer(processes, "").length, 2);
+  });
+
+  it("knows which sources mpv can actually skip within", () => {
+    // Each source is its own mpv holding one argument, so only a folder is a
+    // list mpv can advance through. A stream is one endless track, and the
+    // only meaningful "next" for it is the next configured source.
+    assert(api.mediaSourceIsPlaylist("~/Music/lofi", HOME_DIR), "a folder is a playlist");
+    assert(!api.mediaSourceIsPlaylist("~/Music/beats.mp3", HOME_DIR), "one file is not");
+    assert(!api.mediaSourceIsPlaylist("https://ok.test/stream.mp3", HOME_DIR), "a stream is not");
+    assert(!api.mediaSourceIsPlaylist("/etc/passwd", HOME_DIR), "an unplayable source is not");
+    assert(!api.mediaSourceIsPlaylist("", HOME_DIR));
+  });
+
+  it("identifies its own playback stream by process id, not by headcount", () => {
+    const ours = { "application.process.id": 4242, "application.name": "mpv" };
+    const theirs = { "application.process.id": 99, "application.name": "spotify" };
+    // Another mpv, started by the user: same name, different process.
+    const otherMpv = { "application.process.id": 99, "application.name": "mpv" };
+
+    assertEqual(api.mediaNodeOwnership(ours, 4242, "mpv"), "own");
+    assertEqual(api.mediaNodeOwnership(theirs, 4242, "mpv"), "other");
+    assertEqual(api.mediaNodeOwnership(otherMpv, 4242, "mpv"), "other",
+      "a pid that does not match is somebody else, whatever it is called");
+  });
+
+  it("falls back to the name only when a stream publishes no process id", () => {
+    assertEqual(api.mediaNodeOwnership({ "application.name": "mpv" }, 4242, "mpv"), "maybe");
+    assertEqual(api.mediaNodeOwnership({ "node.name": "Spotify" }, 4242, "mpv"), "other");
+    assertEqual(api.mediaNodeOwnership({}, 4242, "mpv"), "other",
+      "a stream with nothing to identify it is not assumed to be ours");
   });
 
   it("labels a source without spelling the whole thing out", () => {
