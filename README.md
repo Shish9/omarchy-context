@@ -74,7 +74,7 @@ Requires **Omarchy 4.0 or newer** (the release that introduced the shell plugin
 system), plus `python3` and `jq`, which Omarchy already ships.
 
 ```bash
-git clone https://github.com/yourname/omarchy-context.git
+git clone https://github.com/Shish9/omarchy-context.git
 cd omarchy-context
 ./install.sh
 ```
